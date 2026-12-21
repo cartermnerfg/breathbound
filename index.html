@@ -50,10 +50,10 @@ button:focus-visible{outline:3px solid var(--gold);outline-offset:3px}
 <p id="vrnote">Checking for a VR headset…</p>
 <div class="ctrl">
 <div><b>VR (Quest etc.)</b>Push off the ground, walls and trees with your hands to move and leap. Swing the sword fast to cut. Point at a board and pull the trigger to select. Trigger elsewhere: breathing technique. Right stick: snap turn. B/Y: back to shrine.</div>
-<div><b>Phone, tablet or computer</b>Hold the arrow buttons to walk and turn, or tap the ground to walk there. WASD also works. Drag the screen to look. Tap or click a board button to buy, equip or pick a mode. Slash, Breath and Jump buttons, or click / F / Space.</div>
+<div><b>Phone, tablet or computer</b>Gorilla movement: click ▲ to leap forward, ◀ ▶ to turn, or click a spot on the ground to leap there. You can also grab the ground or a tree, pull, and let go to fling. Drag the sky to look. Arrow buttons and WASD also work. Tap or click a board button to buy, equip or pick a mode. Slash, Breath and Jump buttons, or click / F / Space.</div>
 </div></div></div>
-<div id="hud"><div id="hmode">Shrine</div>HP<div class="bar" id="hp"><i></i></div>Breath<div class="bar" id="br"><i></i></div><div id="hpts"></div></div>
-<div id="help">Hold the arrows to walk · tap the ground to walk there · tap the boards to buy and pick a mode</div>
+<div id="hud"><div id="hmode">Shrine</div>HP<div class="bar" id="hp"><i></i></div>Breath<div class="bar" id="br"><i></i></div><div id="hpts"></div><div id="dbg" style="font-size:12px;opacity:.75;margin-top:4px">Input: none yet</div></div>
+<div id="help">Click ▲ to leap · click the ground to leap there · ◀ ▶ to turn</div>
 <div id="touch"><div id="dpad"><button id="dU" aria-label="Walk forward">▲</button><button id="dL" aria-label="Turn left">◀</button><button id="dR" aria-label="Turn right">▶</button><button id="dD" aria-label="Walk back">▼</button></div><div id="tbtns"><button id="tJump">Jump</button><button id="tBreath">Breath</button><button id="tLook" style="visibility:hidden"></button><button id="tSlash">Slash</button></div></div>
 <div id="cross"></div><div id="toast"></div>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}</script>
@@ -99,9 +99,9 @@ const SPAWN=V(0,0,6);rig.position.copy(SPAWN);
 scene.add(new THREE.HemisphereLight(0x7080d8,0x1a1420,1.1));
 const moonL=new THREE.DirectionalLight(0xbfd0ff,1);moonL.position.set(-10,20,-8);scene.add(moonL);
 const lam=(c,e=0)=>new THREE.MeshLambertMaterial({color:c,emissive:e});
-const colliders=[];
+const colliders=[],solidMeshes=[];
 function box(w,h,d,x,y,z,mat,solid=true,par=scene){const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat);m.position.set(x,y+h/2,z);par.add(m);
- if(solid)colliders.push({min:V(x-w/2,y,z-d/2),max:V(x+w/2,y+h,z+d/2)});return m}
+ if(solid&&par===scene)solidMeshes.push(m);if(solid)colliders.push({min:V(x-w/2,y,z-d/2),max:V(x+w/2,y+h,z+d/2)});return m}
 
 // ---------- world ----------
 const ground=new THREE.Mesh(new THREE.CircleGeometry(70,48),lam(0x1c3526));ground.rotation.x=-Math.PI/2;scene.add(ground);
@@ -227,22 +227,34 @@ addEventListener('keydown',e=>{keys[e.code]=true;if(G.started&&(e.code==='KeyF'|
 addEventListener('keyup',e=>keys[e.code]=false);
 const cvs=renderer.domElement;cvs.addEventListener('contextmenu',e=>{e.preventDefault();if(G.started)technique()});
 const ptrs=new Map();
-cvs.addEventListener('pointerdown',e=>{if(e.pointerType==='mouse'&&e.button!==0)return;try{cvs.setPointerCapture(e.pointerId)}catch(err){}ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY,m:0,mouse:e.pointerType==='mouse'})});
+let grab=null;const grabFist=new THREE.Mesh(new THREE.SphereGeometry(.12,12,10),new THREE.MeshLambertMaterial({color:0x4a3428,emissive:0x2a1408}));grabFist.visible=false;scene.add(grabFist);
+const ndcOf=e=>document.pointerLockElement===cvs?new THREE.Vector2():new THREE.Vector2(e.clientX/innerWidth*2-1,-e.clientY/innerHeight*2+1);
+cvs.addEventListener('pointerdown',e=>{if(e.pointerType==='mouse'&&e.button!==0)return;try{cvs.setPointerCapture(e.pointerId)}catch(err){}ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY,m:0,mouse:e.pointerType==='mouse'});
+ if(!G.started||renderer.xr.isPresenting||grab)return;const ndc=ndcOf(e);ray.setFromCamera(ndc,camera);
+ const hit=ray.intersectObjects([...walkables,...solidMeshes])[0];if(hit&&hit.distance<25){grab={id:e.pointerId,p:hit.point.clone(),d:hit.distance,ndc};grabFist.position.copy(hit.point);grabFist.visible=true;walkTo=null}});
 cvs.addEventListener('pointermove',e=>{const locked=document.pointerLockElement===cvs,p=ptrs.get(e.pointerId);if(!locked&&!p)return;let dx,dy;
  if(locked){dx=e.movementX;dy=e.movementY}else{dx=e.clientX-p.x;dy=e.clientY-p.y;p.x=e.clientX;p.y=e.clientY}if(p)p.m+=Math.abs(dx)+Math.abs(dy);
+ if(grab&&grab.id===e.pointerId&&e.pointerType==='mouse'&&e.buttons===0){release(e.pointerId);return}
+ if(grab&&grab.id===e.pointerId){if(locked){grab.ndc.x+=dx/innerWidth*2;grab.ndc.y-=dy/innerHeight*2}else grab.ndc.set(e.clientX/innerWidth*2-1,-e.clientY/innerHeight*2+1);return}
  const k=e.pointerType==='mouse'?.0025:.006;dx=Math.max(-150,Math.min(150,dx));dy=Math.max(-150,Math.min(150,dy));yaw-=dx*k;pitch=Math.max(-1.45,Math.min(1.45,pitch-dy*k))});
-cvs.addEventListener('pointerup',e=>{const p=ptrs.get(e.pointerId);if(!p)return;ptrs.delete(e.pointerId);if(p.m>12||!G.started||renderer.xr.isPresenting)return;
- const locked=document.pointerLockElement===cvs,ndc=locked?new THREE.Vector2():new THREE.Vector2(e.clientX/innerWidth*2-1,-e.clientY/innerHeight*2+1);if(!clickButton(ndc)&&!tapGround(ndc))slash()});
-cvs.addEventListener('pointercancel',e=>ptrs.delete(e.pointerId));
-const held={};let jumpReq=false,walkTo=null;
-function holdBtn(id,k){const el=$(id),on=e=>{e.preventDefault();e.stopPropagation();held[k]=true;walkTo=null},off=()=>{held[k]=false};
+function release(id){if(!grab||grab.id!==id)return;grab=null;grabFist.visible=false;vel.multiplyScalar(1.35);if(vel.length()>13)vel.setLength(13)}
+cvs.addEventListener('pointerup',e=>{const p=ptrs.get(e.pointerId);if(!p)return;ptrs.delete(e.pointerId);release(e.pointerId);if(p.m>12||!G.started||renderer.xr.isPresenting)return;
+ const ndc=ndcOf(e);if(!clickButton(ndc)&&!tapGround(ndc))slash()});
+cvs.addEventListener('lostpointercapture',e=>release(e.pointerId));
+cvs.addEventListener('pointercancel',e=>{ptrs.delete(e.pointerId);release(e.pointerId)});
+const held={};let inN=0;for(const t of['pointerdown','mousedown','touchstart','click'])addEventListener(t,e=>{inN++;const d=$('dbg');if(d)d.textContent='Input: '+inN+' ('+t+(e.pointerType?' '+e.pointerType:'')+')'},true);
+let jumpReq=false,walkTo=null;
+function leap(dir,fwd=7,up=4.5){vel.x=dir.x*fwd;vel.z=dir.z*fwd;vel.y=G.abil.lowg?up*.7:up;grounded=false;walkTo=null;sfx('click')}
+const fwdDir=()=>V(-Math.sin(yaw),0,-Math.cos(yaw));
+const once={u:()=>leap(fwdDir()),d:()=>leap(fwdDir().negate(),5,3.5),l:()=>{yaw+=Math.PI/6},r:()=>{yaw-=Math.PI/6}};let lastAct={};
+function holdBtn(id,k){const el=$(id),on=e=>{e.preventDefault();e.stopPropagation();if(!G.started)return;const t=performance.now();if(t-(lastAct[k]||0)>350){lastAct[k]=t;once[k]()}held[k]=true;walkTo=null},off=()=>{held[k]=false};
  el.addEventListener('pointerdown',on);el.addEventListener('touchstart',on,{passive:false});el.addEventListener('mousedown',on);
- for(const t of['pointerup','pointercancel','pointerleave','touchend','touchcancel','mouseup','mouseleave'])el.addEventListener(t,off);el.addEventListener('contextmenu',e=>e.preventDefault())}
+ for(const t of['pointerup','pointercancel','touchend','touchcancel','mouseup'])el.addEventListener(t,off);addEventListener('pointerup',off);addEventListener('mouseup',off);el.addEventListener('contextmenu',e=>e.preventDefault())}
 holdBtn('dU','u');holdBtn('dD','d');holdBtn('dL','l');holdBtn('dR','r');
 addEventListener('blur',()=>{for(const k in held)held[k]=false});
 const walkables=[ground,plaza];
 function tapGround(ndc){for(const e of enemies)if(e.g.position.distanceTo(camera.getWorldPosition(tmp))<3.5)return false;
- ray.setFromCamera(ndc,camera);const hit=ray.intersectObjects(walkables)[0];if(hit&&hit.distance<40){walkTo=hit.point.clone();burst(hit.point.clone().setY(.1),0xf4ead8,8,1,.03,.5);return true}return false}
+ ray.setFromCamera(ndc,camera);const hit=ray.intersectObjects(walkables)[0];if(hit&&hit.distance<60){const d=V(hit.point.x-rig.position.x,0,hit.point.z-rig.position.z),D=Math.min(d.length(),14);if(D>.6)leap(d.normalize(),D*1.15,4+D*.25);burst(hit.point.clone().setY(.1),0xf4ead8,8,1,.03,.5);return true}return false}
 const tap=(id,fn)=>$(id).addEventListener('pointerdown',e=>{e.preventDefault();e.stopPropagation();if(G.started)fn()});
 tap('tJump',()=>{jumpReq=true});tap('tSlash',()=>slash());tap('tBreath',()=>technique());
 const ray=new THREE.Raycaster();
@@ -252,9 +264,13 @@ function desktopMove(dt){const f=V(-Math.sin(yaw),0,-Math.cos(yaw)),r=V(Math.cos
  if(held.u)w.add(f);if(held.d)w.sub(f);yaw+=((held.l?1:0)-(held.r?1:0))*2.2*dt;if(w.lengthSq())walkTo=null;
  if(walkTo){const d=V(walkTo.x-rig.position.x,0,walkTo.z-rig.position.z);if(d.length()<.5)walkTo=null;else w.add(d.normalize())}
  if(w.length()>1)w.normalize();w.multiplyScalar((keys.ShiftLeft?8:5)*(G.abil.push?1.6:1));
- const k=Math.min(1,(grounded?12:2.5)*dt);vel.x+=(w.x-vel.x)*k;vel.z+=(w.z-vel.z)*k;
+ if(!grab&&(grounded||w.lengthSq())){const k=Math.min(1,(grounded?12:2.5)*dt);vel.x+=(w.x-vel.x)*k;vel.z+=(w.z-vel.z)*k}
  if((keys.Space||jumpReq)&&grounded){vel.y=G.abil.lowg?8:6.5;grounded=false}
- jumpReq=false;vel.y-=grav()*dt;rig.position.addScaledVector(vel,dt);resolveBody();camera.rotation.set(pitch,yaw,0);
+ jumpReq=false;camera.rotation.set(pitch,yaw,0);camera.updateMatrixWorld(true);
+ if(grab){ray.setFromCamera(grab.ndc,camera);const hand=ray.ray.at(grab.d,V()),d=grab.p.clone().sub(hand).multiplyScalar(G.abil.push?1.6:1.15);
+  if(d.length()>.6)d.setLength(.6);rig.position.add(d);vel.lerp(d.divideScalar(Math.max(dt,.001)),.35)}
+ else{vel.y-=grav()*dt;rig.position.addScaledVector(vel,dt)}
+ resolveBody();if(grab&&grounded&&vel.y<0)vel.y=0;
  if(slashT>0){slashT-=dt;const p=1-slashT/.28;swordG.rotation.set(1.3-p*2.4,-.3+p*.6,-.9+p*1.6)}else swordG.rotation.set(.45,0,-.35)}
 function slash(){if(slashT>0)return;slashT=.28;sfx('slash');const hp=camera.getWorldPosition(V()),f=camera.getWorldDirection(V());let any=false;
  for(const e of enemies){const d=e.g.position.clone().sub(hp);const dist=d.length();if(dist<2.4+swordLen&&d.normalize().dot(f)>.55){damage(e,sw().dmg*1.4,f);gainBreath(10);any=true}}if(any)sfx('hit')}
@@ -360,7 +376,7 @@ let ac;function sfx(k){try{ac=ac||new AudioContext();const t=ac.currentTime,o=ac
  o.type=S[0];o.frequency.setValueAtTime(S[1],t);o.frequency.exponentialRampToValueAtTime(S[2],t+S[3]);g.gain.setValueAtTime(S[4],t);g.gain.exponentialRampToValueAtTime(.001,t+S[3]);o.start(t);o.stop(t+S[3]+.02)}catch(e){}}
 
 // ---------- start / XR ----------
-function begin(){G.started=true;$('start').style.display='none';$('hud').style.display='block';$('help').style.display='block';$('cross').style.display='block';$('touch').style.display='flex';refresh();sfx('click');toast('Hold ▲ to walk, or tap the ground')}
+function begin(){G.started=true;$('start').style.display='none';$('hud').style.display='block';$('help').style.display='block';$('cross').style.display='block';$('touch').style.display='flex';refresh();sfx('click');toast('Click ▲ to leap, click the ground to leap there, or grab and pull')}
 $('deskBtn').onclick=()=>{begin()};
 (async()=>{const note=$('vrnote');try{if(navigator.xr&&await navigator.xr.isSessionSupported('immersive-vr')){$('vrBtn').disabled=false;note.textContent='Headset found. Put it on and press Enter VR.'}
  else note.textContent='No VR headset here. Open this page in your headset\'s browser to play in VR.'}catch(e){note.textContent='VR is blocked inside the Claude viewer. Use Play on screen here, or host the file to play in a headset.'}})();
